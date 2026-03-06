@@ -4,8 +4,12 @@ import SwiftUI
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
+    private var usageService: UsageService!
 
+    @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
+        usageService = UsageService()
+
         // Hide dock icon
         NSApp.setActivationPolicy(.accessory)
 
@@ -24,7 +28,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentSize = NSSize(width: 280, height: 320)
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
-            rootView: PopoverView()
+            rootView: PopoverView(usage: usageService)
         )
     }
 
