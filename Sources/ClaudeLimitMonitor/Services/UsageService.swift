@@ -37,7 +37,6 @@ class UsageService: ObservableObject {
 
         Task {
             do {
-                // Step 1: Get org ID if we don't have it
                 if settings.organizationId == nil {
                     let orgId = try await fetchOrganizationId(cookie: cookie)
                     settings.organizationId = orgId
@@ -48,8 +47,7 @@ class UsageService: ObservableObject {
                     return
                 }
 
-                // Step 2: Fetch usage data
-                let usage = try await fetchUsageData(orgId: orgId, cookie: cookie)
+                let usage = try await discoverAndFetchUsage(orgId: orgId, cookie: cookie)
                 settings.cacheUsageData(usage)
                 status = .loaded(usage)
 
@@ -65,18 +63,10 @@ class UsageService: ObservableObject {
                         status = .error("Network unavailable")
                     }
                 case .parseError(let msg):
-                    if let cached = settings.loadCachedUsageData() {
-                        status = .offline(cached)
-                    } else {
-                        status = .error(msg)
-                    }
+                    status = .error(msg)
                 }
             } catch {
-                if let cached = settings.loadCachedUsageData() {
-                    status = .offline(cached)
-                } else {
-                    status = .error(error.localizedDescription)
-                }
+                status = .error(error.localizedDescription)
             }
         }
     }
@@ -87,7 +77,6 @@ class UsageService: ObservableObject {
         let url = URL(string: "https://claude.ai/api/organizations")!
         let data = try await apiRequest(url: url, cookie: cookie)
 
-        // Expected: array of orgs, take first one's UUID
         guard let orgs = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let firstOrg = orgs.first,
               let uuid = firstOrg["uuid"] as? String else {
@@ -96,44 +85,66 @@ class UsageService: ObservableObject {
         return uuid
     }
 
-    private func fetchUsageData(orgId: String, cookie: String) async throws -> UsageData {
-        let url = URL(string: "https://claude.ai/api/organizations/\(orgId)/usage")!
-        let data = try await apiRequest(url: url, cookie: cookie)
+    private func discoverAndFetchUsage(orgId: String, cookie: String) async throws -> UsageData {
+        let endpoints = [
+            "https://claude.ai/api/organizations/\(orgId)/usage",
+            "https://claude.ai/api/organizations/\(orgId)/rate_limits",
+            "https://claude.ai/api/organizations/\(orgId)/settings",
+        ]
 
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw UsageError.parseError("Could not parse usage data")
+        var allResponses: [String: Any] = [:]
+
+        for endpoint in endpoints {
+            let endpointName = endpoint.components(separatedBy: "/").last ?? endpoint
+            let url = URL(string: endpoint)!
+            do {
+                let data = try await apiRequest(url: url, cookie: cookie)
+
+                if let json = try? JSONSerialization.jsonObject(with: data) {
+                    if let dict = json as? [String: Any] {
+                        allResponses.merge(dict) { _, new in new }
+                    } else if let arr = json as? [[String: Any]] {
+                        allResponses[endpointName] = arr
+                    }
+                    allResponses["_raw_\(endpointName)"] = json
+                }
+            } catch {
+                // Endpoint not available, continue with others
+            }
         }
 
-        return parseUsageResponse(json)
+        return parseUsageResponse(allResponses)
     }
 
     private nonisolated func parseUsageResponse(_ json: [String: Any]) -> UsageData {
-        var daily: UsageData.LimitInfo?
-        var rate: UsageData.LimitInfo?
-        var credits: Double?
+        var session: UsageData.LimitInfo?
+        var weekly: UsageData.LimitInfo?
+        var extraUsage: UsageData.LimitInfo?
 
-        if let dailyUsage = json["daily_usage"] as? [String: Any] ?? json["messageLimit"] as? [String: Any] {
-            let used = (dailyUsage["used"] as? Double) ?? 0
-            let total = (dailyUsage["total"] as? Double) ?? (dailyUsage["limit"] as? Double) ?? 0
-            if total > 0 { daily = UsageData.LimitInfo(used: used, total: total) }
+        // Claude.ai API structure:
+        // five_hour: { utilization: 77.0, resets_at: "..." }  → Session/5-hour usage (77% used)
+        // seven_day: { utilization: 7.0, resets_at: "..." }   → Weekly usage (7% used)
+        // extra_usage: { is_enabled: true, monthly_limit: 15000, used_credits: 10043, utilization: 66.95 }
+
+        if let fiveHour = json["five_hour"] as? [String: Any],
+           let utilization = fiveHour["utilization"] as? Double {
+            // utilization = percent USED, so remaining = 100 - utilization
+            session = UsageData.LimitInfo(used: utilization, total: 100)
         }
 
-        if let rateUsage = json["rate_limit"] as? [String: Any] {
-            let used = (rateUsage["used"] as? Double) ?? 0
-            let total = (rateUsage["total"] as? Double) ?? (rateUsage["limit"] as? Double) ?? 0
-            if total > 0 { rate = UsageData.LimitInfo(used: used, total: total) }
+        if let sevenDay = json["seven_day"] as? [String: Any],
+           let utilization = sevenDay["utilization"] as? Double {
+            weekly = UsageData.LimitInfo(used: utilization, total: 100)
         }
 
-        if let c = json["credits_remaining"] as? Double ?? json["balance"] as? Double {
-            credits = c
+        if let extra = json["extra_usage"] as? [String: Any],
+           let isEnabled = extra["is_enabled"] as? Bool, isEnabled,
+           let monthlyLimit = extra["monthly_limit"] as? Double,
+           let usedCredits = extra["used_credits"] as? Double {
+            extraUsage = UsageData.LimitInfo(used: usedCredits, total: monthlyLimit)
         }
 
-        return UsageData(
-            dailyLimit: daily,
-            rateLimit: rate,
-            creditsRemaining: credits,
-            lastUpdated: Date()
-        )
+        return UsageData(dailyLimit: session, rateLimit: weekly, creditsRemaining: extraUsage.map { $0.remaining }, lastUpdated: Date())
     }
 
     // MARK: - HTTP

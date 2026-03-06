@@ -1,5 +1,5 @@
 import Foundation
-import WebKit
+import AppKit
 
 @MainActor
 class AuthManager: ObservableObject {
@@ -8,46 +8,73 @@ class AuthManager: ObservableObject {
     @Published var isLoggedIn: Bool = false
     @Published var sessionCookie: String?
 
-    private var loginWindowController: LoginWindowController?
-
     init() {
-        // Try to restore session from Keychain
         if let cookie = KeychainManager.loadSessionCookie() {
             self.sessionCookie = cookie
             self.isLoggedIn = true
         }
     }
 
-    func showLoginWindow() {
-        if loginWindowController == nil {
-            loginWindowController = LoginWindowController { [weak self] cookies in
-                self?.handleLoginSuccess(cookies: cookies)
-            }
+    func startLogin() {
+        // Open claude.ai in the real browser
+        if let url = URL(string: "https://claude.ai") {
+            NSWorkspace.shared.open(url)
         }
-        loginWindowController?.showWindow(nil)
+
+        // Show "waiting" dialog
+        let alert = NSAlert()
+        alert.messageText = "Bei claude.ai einloggen"
+        alert.informativeText = "Logge dich im geoeffneten Browser bei claude.ai ein.\n\nKlicke danach auf \"Fertig\" - der Cookie wird automatisch aus Chrome ausgelesen."
+        alert.addButton(withTitle: "Fertig")
+        alert.addButton(withTitle: "Cookie manuell eingeben")
+        alert.addButton(withTitle: "Abbrechen")
+
         NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+
+        if response == .alertFirstButtonReturn {
+            // Try automatic extraction from Chrome
+            if let cookie = BrowserCookieExtractor.extractSessionKey() {
+                self.sessionCookie = cookie
+                _ = KeychainManager.saveSessionCookie(cookie)
+                isLoggedIn = true
+            } else {
+                // Auto-extraction failed, show manual input
+                let failAlert = NSAlert()
+                failAlert.messageText = "Cookie konnte nicht automatisch gelesen werden"
+                failAlert.informativeText = "Nutzt du Chrome? Falls nicht, bitte Cookie manuell eingeben."
+                failAlert.addButton(withTitle: "Cookie manuell eingeben")
+                failAlert.addButton(withTitle: "Abbrechen")
+
+                if failAlert.runModal() == .alertFirstButtonReturn {
+                    showCookieInputDialog()
+                }
+            }
+        } else if response == .alertSecondButtonReturn {
+            showCookieInputDialog()
+        }
     }
 
-    private func handleLoginSuccess(cookies: [HTTPCookie]) {
-        // Extract sessionKey cookie
-        if let sessionCookie = cookies.first(where: { $0.name == "sessionKey" }) {
-            self.sessionCookie = sessionCookie.value
-            _ = KeychainManager.saveSessionCookie(sessionCookie.value)
-        }
+    private func showCookieInputDialog() {
+        let alert = NSAlert()
+        alert.messageText = "Session Cookie eingeben"
+        alert.informativeText = "Im Browser bei claude.ai:\n1. F12 (Developer Tools)\n2. Application > Cookies > claude.ai\n3. Wert von \"sessionKey\" kopieren"
+        alert.addButton(withTitle: "Login")
+        alert.addButton(withTitle: "Abbrechen")
 
-        // Save all claude.ai cookies for API requests
-        let cookieDicts = cookies.filter { $0.domain.contains("claude.ai") }.map { cookie in
-            [
-                "name": cookie.name,
-                "value": cookie.value,
-                "domain": cookie.domain,
-                "path": cookie.path
-            ]
-        }
-        _ = KeychainManager.saveAllCookies(cookieDicts)
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        input.placeholderString = "sessionKey Cookie hier einfuegen..."
+        alert.accessoryView = input
+        NSApp.activate(ignoringOtherApps: true)
 
-        isLoggedIn = true
-        loginWindowController?.close()
+        if alert.runModal() == .alertFirstButtonReturn {
+            let cookie = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cookie.isEmpty {
+                self.sessionCookie = cookie
+                _ = KeychainManager.saveSessionCookie(cookie)
+                isLoggedIn = true
+            }
+        }
     }
 
     func markSessionExpired() {
@@ -60,6 +87,5 @@ class AuthManager: ObservableObject {
         sessionCookie = nil
         KeychainManager.deleteAll()
         SettingsManager.shared.organizationId = nil
-        loginWindowController?.clearWebData()
     }
 }

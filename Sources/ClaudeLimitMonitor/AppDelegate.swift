@@ -81,53 +81,45 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateMenuBarDisplay(_ status: UsageStatus) {
         guard let button = statusItem.button else { return }
 
-        let symbolName: String
+        let emoji: String
         let title: String
-        let color: NSColor
 
         switch status {
         case .notLoggedIn:
-            symbolName = "cloud.fill"
+            emoji = "☁️"
             title = " --"
-            color = .systemGray
 
         case .loading:
-            symbolName = "cloud.fill"
+            emoji = "☁️"
             title = " ..."
-            color = .systemGray
 
         case .loaded(let data):
             let pct = data.lowestPercentage ?? 0
-            symbolName = "cloud.fill"
+            if pct > 50 {
+                emoji = "🟢"
+            } else if pct > 20 {
+                emoji = "🟡"
+            } else {
+                emoji = "🔴"
+            }
             title = " \(Int(pct))%"
-            color = pct > 50 ? .systemGreen : pct > 20 ? .systemYellow : .systemRed
 
         case .offline(let data):
             let pct = data.lowestPercentage ?? 0
-            symbolName = "cloud.fill"
+            emoji = "⚪"
             title = " \(Int(pct))%"
-            color = .systemGray
 
         case .sessionExpired:
-            symbolName = "exclamationmark.icloud.fill"
+            emoji = "⚠️"
             title = ""
-            color = .systemOrange
 
         case .error:
-            symbolName = "xmark.icloud.fill"
+            emoji = "❌"
             title = ""
-            color = .systemRed
         }
 
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Claude")
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        button.image = image?.withSymbolConfiguration(config)
-        button.contentTintColor = color
-
-        let attributed = NSAttributedString(
-            string: title,
-            attributes: [.foregroundColor: color, .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)]
-        )
-        button.attributedTitle = attributed
+        button.image = nil
+        button.contentTintColor = nil
+        button.title = "\(emoji)\(title)"
     }
 }

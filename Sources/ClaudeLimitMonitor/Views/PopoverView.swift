@@ -38,7 +38,7 @@ struct PopoverView: View {
         VStack(spacing: 8) {
             Text("Not logged in")
                 .foregroundColor(.secondary)
-            Button("Sign In") { auth.showLoginWindow() }
+            Button("Sign In") { auth.startLogin() }
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
@@ -61,28 +61,28 @@ struct PopoverView: View {
                     .foregroundColor(.orange)
             }
 
-            if let daily = data.dailyLimit {
+            if let session = data.dailyLimit {
                 LimitBarView(
-                    title: "Daily Limit",
-                    percentage: daily.percentage,
-                    detail: "\(Int(daily.used)) / \(Int(daily.total))"
+                    title: "Session (5h)",
+                    percentage: session.percentage,
+                    detail: "\(Int(session.used))% used"
                 )
             }
 
-            if let rate = data.rateLimit {
+            if let weekly = data.rateLimit {
                 LimitBarView(
-                    title: "Rate Limit",
-                    percentage: rate.percentage,
-                    detail: nil
+                    title: "Weekly (7d)",
+                    percentage: weekly.percentage,
+                    detail: "\(Int(weekly.used))% used"
                 )
             }
 
             if let credits = data.creditsRemaining {
                 HStack {
-                    Text("Credits:")
+                    Text("Extra Credits:")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Text(String(format: "$%.2f remaining", credits))
+                    Text(String(format: "%.0f remaining", credits))
                         .font(.caption.bold())
                 }
             }
@@ -97,7 +97,7 @@ struct PopoverView: View {
         VStack(spacing: 8) {
             Label("Session expired", systemImage: "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
-            Button("Sign In Again") { auth.showLoginWindow() }
+            Button("Sign In Again") { auth.startLogin() }
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
