@@ -46,7 +46,7 @@ Claude Limit Monitor sits in your menubar and displays how much of your Claude u
 xcode-select --install
 
 # 2. Clone the repo
-git clone https://github.com/erdalakkoc/ClaudeCodeLimitStatus.git
+git clone https://github.com/arrrda8/ClaudeCodeLimitStatus.git
 cd ClaudeCodeLimitStatus
 
 # 3. Build the app (~45 seconds)
