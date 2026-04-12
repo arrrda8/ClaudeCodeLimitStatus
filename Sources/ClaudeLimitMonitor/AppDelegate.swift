@@ -81,45 +81,50 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateMenuBarDisplay(_ status: UsageStatus) {
         guard let button = statusItem.button else { return }
 
-        let emoji: String
+        let symbolName: String
         let title: String
 
         switch status {
         case .notLoggedIn:
-            emoji = "☁️"
+            symbolName = "cloud"
             title = " --"
 
         case .loading:
-            emoji = "☁️"
+            symbolName = "cloud"
             title = " ..."
 
         case .loaded(let data):
             let pct = data.lowestPercentage ?? 0
             if pct > 50 {
-                emoji = "🟢"
+                symbolName = "gauge.with.needle.fill"
             } else if pct > 20 {
-                emoji = "🟡"
+                symbolName = "gauge.with.needle.fill"
             } else {
-                emoji = "🔴"
+                symbolName = "gauge.with.needle.fill"
             }
             title = " \(Int(pct))%"
 
         case .offline(let data):
             let pct = data.lowestPercentage ?? 0
-            emoji = "⚪"
-            title = " \(Int(pct))%"
+            symbolName = "gauge.with.needle.fill"
+            title = " \(Int(pct))%?"
 
         case .sessionExpired:
-            emoji = "⚠️"
+            symbolName = "exclamationmark.triangle"
             title = ""
 
         case .error:
-            emoji = "❌"
+            symbolName = "xmark.circle"
             title = ""
         }
 
-        button.image = nil
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Claude Usage")
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        let finalImage = image?.withSymbolConfiguration(config)
+        finalImage?.isTemplate = true
         button.contentTintColor = nil
-        button.title = "\(emoji)\(title)"
+        button.image = finalImage
+        button.imagePosition = .imageLeading
+        button.title = title
     }
 }
