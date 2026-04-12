@@ -67,7 +67,38 @@ class AuthManager: ObservableObject {
         alert.accessoryView = input
         NSApp.activate(ignoringOtherApps: true)
 
-        if alert.runModal() == .alertFirstButtonReturn {
+        // NSAlert modal has no Edit menu, so Cmd+V/C/X/A don't work.
+        // Add a local event monitor to handle standard text shortcuts.
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command {
+                switch event.charactersIgnoringModifiers {
+                case "v":
+                    NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+                    return nil
+                case "c":
+                    NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+                    return nil
+                case "x":
+                    NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil)
+                    return nil
+                case "a":
+                    NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+                    return nil
+                default:
+                    break
+                }
+            }
+            return event
+        }
+
+        alert.layout()
+        alert.window.makeFirstResponder(input)
+
+        let response = alert.runModal()
+        NSEvent.removeMonitor(monitor!)
+
+        if response == .alertFirstButtonReturn {
             let cookie = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if !cookie.isEmpty {
                 self.sessionCookie = cookie
