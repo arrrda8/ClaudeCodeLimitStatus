@@ -93,50 +93,62 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         lastStatus = status
         guard let button = statusItem.button else { return }
 
-        let emoji: String
+        let symbolName: String
+        let tint: NSColor?
         let title: String
         var tooltip: String?
 
         switch status {
         case .notLoggedIn:
-            emoji = "☁️"
+            symbolName = "cloud"
+            tint = .secondaryLabelColor
             title = " --"
 
         case .loading:
-            emoji = "☁️"
-            title = " ..."
+            symbolName = "cloud"
+            tint = .secondaryLabelColor
+            title = " …"
 
         case .loaded(let data):
             let pct = data.lowestPercentage ?? 0
-            if pct > 50 {
-                emoji = "🟢"
-            } else if pct > 20 {
-                emoji = "🟡"
-            } else {
-                emoji = "🔴"
-            }
+            symbolName = "gauge.with.needle.fill"
+            tint = tintForPercentage(pct)
             title = " \(Int(pct))%\(resetSuffix(data.nextRelevantReset))"
             tooltip = tooltipFor(data)
 
         case .offline(let data):
             let pct = data.lowestPercentage ?? 0
-            emoji = "⚪"
-            title = " \(Int(pct))%\(resetSuffix(data.nextRelevantReset))"
+            symbolName = "gauge.with.needle"
+            tint = tintForPercentage(pct).withAlphaComponent(0.6)
+            title = " \(Int(pct))%?\(resetSuffix(data.nextRelevantReset))"
             tooltip = tooltipFor(data)
 
         case .sessionExpired:
-            emoji = "⚠️"
+            symbolName = "exclamationmark.triangle.fill"
+            tint = .systemOrange
             title = ""
 
         case .error:
-            emoji = "❌"
+            symbolName = "xmark.circle.fill"
+            tint = .systemRed
             title = ""
         }
 
-        button.image = nil
-        button.contentTintColor = nil
-        button.title = "\(emoji)\(title)"
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Claude Usage")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageLeading
+        button.contentTintColor = tint
+        button.title = title
         button.toolTip = tooltip
+    }
+
+    private func tintForPercentage(_ pct: Double) -> NSColor {
+        if pct > 50 { return .systemGreen }
+        if pct > 20 { return .systemYellow }
+        return .systemRed
     }
 
     private func resetSuffix(_ reset: Date?) -> String {
