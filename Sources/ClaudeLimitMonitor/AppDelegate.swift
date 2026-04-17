@@ -9,6 +9,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var auth: AuthManager!
     private var usageService: UsageService!
     private var cancellables = Set<AnyCancellable>()
+    private var lastStatus: UsageStatus = .notLoggedIn
+    private var tickTimer: Timer?
 
     nonisolated override init() {
         super.init()
@@ -66,6 +68,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if auth.isLoggedIn {
             usageService.startPolling()
         }
+
+        // Re-render menubar every 60s so the reset countdown stays fresh
+        // without waiting for the next poll.
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.updateMenuBarDisplay(self.lastStatus)
+            }
+        }
     }
 
     @objc func togglePopover() {
@@ -79,10 +90,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateMenuBarDisplay(_ status: UsageStatus) {
+        lastStatus = status
         guard let button = statusItem.button else { return }
 
         let emoji: String
         let title: String
+        var tooltip: String?
 
         switch status {
         case .notLoggedIn:
@@ -102,12 +115,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 emoji = "🔴"
             }
-            title = " \(Int(pct))%"
+            title = " \(Int(pct))%\(resetSuffix(data.nextRelevantReset))"
+            tooltip = tooltipFor(data)
 
         case .offline(let data):
             let pct = data.lowestPercentage ?? 0
             emoji = "⚪"
-            title = " \(Int(pct))%"
+            title = " \(Int(pct))%\(resetSuffix(data.nextRelevantReset))"
+            tooltip = tooltipFor(data)
 
         case .sessionExpired:
             emoji = "⚠️"
@@ -121,5 +136,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         button.image = nil
         button.contentTintColor = nil
         button.title = "\(emoji)\(title)"
+        button.toolTip = tooltip
+    }
+
+    private func resetSuffix(_ reset: Date?) -> String {
+        guard let reset else { return "" }
+        return " · ↻\(ResetFormatter.shortRelative(reset))"
+    }
+
+    private func tooltipFor(_ data: UsageData) -> String {
+        var lines: [String] = []
+        if let s = data.dailyLimit {
+            let reset = s.resetsAt.map { " · resets \(ResetFormatter.shortRelative($0)) (\(ResetFormatter.absolute($0)))" } ?? ""
+            lines.append("Session (5h): \(Int(s.used))% used\(reset)")
+        }
+        if let w = data.rateLimit {
+            let reset = w.resetsAt.map { " · resets \(ResetFormatter.shortRelative($0)) (\(ResetFormatter.absolute($0)))" } ?? ""
+            lines.append("Weekly (7d): \(Int(w.used))% used\(reset)")
+        }
+        if let e = data.extraUsage {
+            let reset = e.resetsAt.map { " · resets \(ResetFormatter.shortRelative($0)) (\(ResetFormatter.absolute($0)))" } ?? ""
+            lines.append("Extra: \(Int(e.used))/\(Int(e.total))\(reset)")
+        }
+        return lines.joined(separator: "\n")
     }
 }
