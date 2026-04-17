@@ -134,13 +134,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             title = ""
         }
 
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Claude Usage")?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = true
+        let sizeConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        var image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Claude Usage")?
+            .withSymbolConfiguration(sizeConfig)
+        if let tint, let sized = image {
+            // Bake the color into the symbol instead of relying on contentTintColor,
+            // which is unreliable on NSStatusItem buttons.
+            let paletteConfig = NSImage.SymbolConfiguration(paletteColors: [tint])
+            image = sized.withSymbolConfiguration(paletteConfig)
+        }
+        image?.isTemplate = (tint == nil)
         button.image = image
         button.imagePosition = .imageLeading
-        button.contentTintColor = tint
+        button.contentTintColor = nil
         button.title = title
         button.toolTip = tooltip
     }
