@@ -124,27 +124,49 @@ class UsageService: ObservableObject {
         // Claude.ai API structure:
         // five_hour: { utilization: 77.0, resets_at: "..." }  → Session/5-hour usage (77% used)
         // seven_day: { utilization: 7.0, resets_at: "..." }   → Weekly usage (7% used)
-        // extra_usage: { is_enabled: true, monthly_limit: 15000, used_credits: 10043, utilization: 66.95 }
+        // extra_usage: { is_enabled: true, monthly_limit: 15000, used_credits: 10043, utilization: 66.95, resets_at: "..." }
 
         if let fiveHour = json["five_hour"] as? [String: Any],
            let utilization = fiveHour["utilization"] as? Double {
-            // utilization = percent USED, so remaining = 100 - utilization
-            session = UsageData.LimitInfo(used: utilization, total: 100)
+            session = UsageData.LimitInfo(
+                used: utilization,
+                total: 100,
+                resetsAt: Self.parseDate(fiveHour["resets_at"])
+            )
         }
 
         if let sevenDay = json["seven_day"] as? [String: Any],
            let utilization = sevenDay["utilization"] as? Double {
-            weekly = UsageData.LimitInfo(used: utilization, total: 100)
+            weekly = UsageData.LimitInfo(
+                used: utilization,
+                total: 100,
+                resetsAt: Self.parseDate(sevenDay["resets_at"])
+            )
         }
 
         if let extra = json["extra_usage"] as? [String: Any],
            let isEnabled = extra["is_enabled"] as? Bool, isEnabled,
            let monthlyLimit = extra["monthly_limit"] as? Double,
            let usedCredits = extra["used_credits"] as? Double {
-            extraUsage = UsageData.LimitInfo(used: usedCredits, total: monthlyLimit)
+            extraUsage = UsageData.LimitInfo(
+                used: usedCredits,
+                total: monthlyLimit,
+                resetsAt: Self.parseDate(extra["resets_at"])
+            )
         }
 
-        return UsageData(dailyLimit: session, rateLimit: weekly, creditsRemaining: extraUsage.map { $0.remaining }, lastUpdated: Date())
+        return UsageData(
+            dailyLimit: session,
+            rateLimit: weekly,
+            extraUsage: extraUsage,
+            creditsRemaining: extraUsage.map { $0.remaining },
+            lastUpdated: Date()
+        )
+    }
+
+    private nonisolated static func parseDate(_ raw: Any?) -> Date? {
+        guard let str = raw as? String, !str.isEmpty else { return nil }
+        return ResetDateParser.parse(str)
     }
 
     // MARK: - HTTP
@@ -182,4 +204,22 @@ enum UsageError: Error {
     case sessionExpired
     case networkError
     case parseError(String)
+}
+
+/// ISO8601DateFormatter is thread-safe since macOS 10.12; keep formatters at file scope.
+private enum ResetDateParser {
+    nonisolated(unsafe) static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    nonisolated(unsafe) static let plain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    static func parse(_ s: String) -> Date? {
+        fractional.date(from: s) ?? plain.date(from: s)
+    }
 }

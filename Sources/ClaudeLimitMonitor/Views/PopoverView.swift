@@ -65,7 +65,8 @@ struct PopoverView: View {
                 LimitBarView(
                     title: "Session (5h)",
                     percentage: session.percentage,
-                    detail: "\(Int(session.used))% used"
+                    detail: "\(Int(session.used))% used",
+                    resetsAt: session.resetsAt
                 )
             }
 
@@ -73,11 +74,19 @@ struct PopoverView: View {
                 LimitBarView(
                     title: "Weekly (7d)",
                     percentage: weekly.percentage,
-                    detail: "\(Int(weekly.used))% used"
+                    detail: "\(Int(weekly.used))% used",
+                    resetsAt: weekly.resetsAt
                 )
             }
 
-            if let credits = data.creditsRemaining {
+            if let extra = data.extraUsage {
+                LimitBarView(
+                    title: "Extra Credits",
+                    percentage: extra.percentage,
+                    detail: "\(Int(extra.used))/\(Int(extra.total)) used",
+                    resetsAt: extra.resetsAt
+                )
+            } else if let credits = data.creditsRemaining {
                 HStack {
                     Text("Extra Credits:")
                         .font(.caption)
@@ -163,6 +172,7 @@ struct LimitBarView: View {
     let title: String
     let percentage: Double
     let detail: String?
+    var resetsAt: Date? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -187,10 +197,18 @@ struct LimitBarView: View {
             }
             .frame(height: 8)
 
-            if let detail {
-                Text(detail)
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
+            HStack(spacing: 6) {
+                if let detail {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                if let reset = resetsAt {
+                    Spacer(minLength: 0)
+                    Text("↻ \(ResetFormatter.shortRelative(reset)) · \(ResetFormatter.absolute(reset))")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
             }
         }
     }
@@ -199,5 +217,37 @@ struct LimitBarView: View {
         if pct > 50 { return .green }
         if pct > 20 { return .yellow }
         return .red
+    }
+}
+
+enum ResetFormatter {
+    /// "2h 14m", "45m", "3d 4h", or "now"
+    static func shortRelative(_ date: Date) -> String {
+        let secs = Int(date.timeIntervalSinceNow)
+        if secs <= 0 { return "now" }
+        let mins = secs / 60
+        if mins < 60 { return "\(mins)m" }
+        let hours = mins / 60
+        let remMin = mins % 60
+        if hours < 24 { return remMin == 0 ? "\(hours)h" : "\(hours)h \(remMin)m" }
+        let days = hours / 24
+        let remHr = hours % 24
+        return remHr == 0 ? "\(days)d" : "\(days)d \(remHr)h"
+    }
+
+    /// "14:32" same-day, "Mon 14:32" within 7 days, else "17.04. 14:32"
+    static func absolute(_ date: Date) -> String {
+        let cal = Calendar.current
+        let now = Date()
+        let df = DateFormatter()
+        df.locale = Locale.current
+        if cal.isDate(date, inSameDayAs: now) {
+            df.dateFormat = "HH:mm"
+        } else if let days = cal.dateComponents([.day], from: now, to: date).day, days < 7 {
+            df.dateFormat = "EEE HH:mm"
+        } else {
+            df.dateFormat = "dd.MM. HH:mm"
+        }
+        return df.string(from: date)
     }
 }
